@@ -28,6 +28,22 @@ The study is developed as an extension to the PyPSA-Eur model in this repository
 - `plots` contains some scripts to generate a few plots for model evaluation purposes
 - `scripts` contains scripts that modify existing results in order to create new scenarios
 
+# Differences compared to PDS-1
+
+The PyPSA-Eur submodule (branch `heat-demand-peaks`) is based on a recent upstream version instead of the 2024 version used for PDS-1 (EEE-1). `configs/EEE_study/config.legacy_default.yaml` (`--legacy`) restores the old defaults where possible, but some differences remain on purpose:
+
+- **Upstream updates**: current data sources and processing (e.g. Swiss energy balances, CO2 prices), the `tes` option is now `ttes` (pit storage `ptes` disabled), and custom power plants and costs are read from `data/`.
+- **Solid biomass**: PDS-1 subtracted the industrial solid biomass demand from the potentials although industry was modelled, which counted it twice (bug). This is fixed, so more solid biomass is available. PDS-1 had no split into sustainable and unsustainable biomass: the full ENSPRESO potential was available in every year, and `scripts/run.py` increased all biomass potentials by 20% in 2050. `config.legacy_default.yaml` reproduces this with `biomass: share_unsustainable_use_retained: 0` and `share_sustainable_potential_available: 1` (1.2 in 2050) for all years. Without `--legacy`, the upstream defaults apply (unsustainable biomass phased out and sustainable biomass phased in until 2040). Municipal waste was counted as solid biomass in PDS-1; it is now a separate class and disabled (`sector: municipal_solid_waste: false`). Swiss potentials are not scaled. EU totals (rigid scenario):
+
+  | Year | PDS-1 solid biomass [TWh] | Current solid biomass [TWh] |
+  |------|---------------------------|-----------------------------|
+  | 2030 | ~649                      | 1049                        |
+  | 2040 | ~496                      | 1024                        |
+  | 2050 | ~622                      | 1228                        |
+
+  PDS-1 values are reconstructed (ENSPRESO potentials incl. municipal waste, x1.2 in 2050, minus industrial solid biomass demand), since the original files are not available.
+- **WWHRS**: the investment cost is annualised correctly (`cost × annuity × households`), and WWHRS are sized on the thermal hot water demand (incl. heating efficiencies) instead of final energy, which reduces their potential by about 30%. Savings follow the hot water demand profile, which is flat in PyPSA-Eur, so this does not change results.
+
 # Installation and Usage
 
 ## 1. Installation
@@ -87,6 +103,8 @@ To simulate a single horizon for the scenario (e.g. *Limited Retrofitting & Opti
 * **Note!** To run *Limited Renovation & Optimal Heating* (`flexible-moderate`) scenario, the simulation results for *Optimal Renovation & Optimal Heating* (`flexible`) scenario must be present.
 
 * **Note!** For EEE-study reproduction, pass `--legacy` so `configs/EEE_study/config.legacy_default.yaml` is applied before the scenario config (pinning old pypsa-eur defaults). Omit `--legacy` for future studies that should use current upstream defaults, optionally overridden only by your scenario YAML.
+
+* **Note!** `--legacy` reproduces the PDS-1 (EEE-1) setup as closely as possible, but results are not identical. See [Differences compared to PDS-1](#differences-compared-to-pds-1).
 
 The available flags and their details are presented in table below:
 
