@@ -52,17 +52,20 @@ Clone the repository including its submodules:
 
     git clone --recurse-submodules https://github.com/open-energy-transition/heat-demand-peaks
 
-Install the necessary dependencies using `conda` or `mamba`:
-
-    mamba env create -f submodules/pypsa-eur/envs/environment.yaml
-
-Activate `pypsa-eur` environment:
-
-    conda activate pypsa-eur
-
-Navigate into the main Snakemake workflow directory of `PyPSA-Eur`:
+Install the dependencies of PyPSA-Eur. The preferred method is [pixi](https://pixi.sh/latest/): activate the environment from the submodule and return to the repository root:
 
     cd submodules/pypsa-eur
+    pixi shell
+    cd ../..
+
+Alternatively, create a `conda` environment from the locked environment file for your platform (e.g. Linux):
+
+    conda create -n pypsa-eur --file submodules/pypsa-eur/envs/default_linux-64.pin.txt
+    conda activate pypsa-eur
+
+See the [PyPSA-Eur installation guide](https://pypsa-eur.readthedocs.io/en/latest/installation.html) for details.
+
+* **Note!** Unless stated otherwise, all commands below are run from the repository root (`heat-demand-peaks`) with the environment activated. In non-interactive jobs (e.g. SLURM), you can use `pixi run --manifest-path submodules/pypsa-eur/pixi.toml python scripts/run.py ...` instead of `pixi shell`.
 
 ## 2. Running scenarios
 
@@ -78,10 +81,11 @@ Before running the scenarios, it is important to know their short working names 
 
 **Note!** Running the scenarios requires a high-performance computing environment, as well as a [Gurobi license](https://www.gurobi.com/downloads/gurobi-software/).
 
-### A. Running scenarios using *automated workflow* (the easy way)
+### 2.1. Running scenarios using *automated workflow* (the easy way)
 
-`scripts/run.py` runs the full pipeline for each scenario/horizon:
+`scripts/run.py` is run from the repository root and runs the full pipeline for each scenario/horizon:
 
+0. Copies the custom busmap (`data/busmaps/`) into the submodule (automatic, no manual step needed)
 1. **Compose** the network (`resources/{run}/networks/composed_{horizon}.nc`)
 2. Optionally transfer capacities / set moderate retrofitting / fix retrofitting for improved COP
 3. **Solve** the network (`results/{run}/networks/solved_{horizon}.nc`)
@@ -119,6 +123,11 @@ The available flags and their details are presented in table below:
 ### 2.2. Running scenarios *manually* using `snakemake` (the hard way)
 
 #### A. Compose and solve the network
+
+First, copy the custom busmap into the submodule (done automatically by `scripts/run.py`):
+
+    mkdir -p submodules/pypsa-eur/data/busmaps
+    cp data/busmaps/simplified_48_entsoegridkit.csv submodules/pypsa-eur/data/busmaps/
 
 To run a particular configuration (e.g. rigid 2030), navigate to the `pypsa-eur` directory:
 
