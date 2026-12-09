@@ -28,6 +28,22 @@ The study is developed as an extension to the PyPSA-Eur model in this repository
 - `plots` contains some scripts to generate a few plots for model evaluation purposes
 - `scripts` contains scripts that modify existing results in order to create new scenarios
 
+# Differences compared to PDS-1
+
+The PyPSA-Eur submodule (branch `heat-demand-peaks`) is based on a recent upstream version instead of the 2024 version used for PDS-1 (EEE-1). `configs/EEE_study/config.legacy_default.yaml` (`--legacy`) restores the old defaults where possible, but some differences remain on purpose:
+
+- **Upstream updates**: current data sources and processing (e.g. Swiss energy balances, CO2 prices), the `tes` option is now `ttes` (pit storage `ptes` disabled), and custom power plants and costs are read from `data/`.
+- **Solid biomass**: PDS-1 subtracted the industrial solid biomass demand from the potentials although industry was modelled, which counted it twice (bug). This is fixed, so more solid biomass is available. PDS-1 had no split into sustainable and unsustainable biomass: the full ENSPRESO potential was available in every year, and `scripts/run.py` increased all biomass potentials by 20% in 2050. `config.legacy_default.yaml` reproduces this with `biomass: share_unsustainable_use_retained: 0` and `share_sustainable_potential_available: 1` (1.2 in 2050) for all years. Without `--legacy`, the upstream defaults apply (unsustainable biomass phased out and sustainable biomass phased in until 2040). Municipal waste was counted as solid biomass in PDS-1; it is now a separate class and disabled (`sector: municipal_solid_waste: false`). Swiss potentials are not scaled. EU totals (rigid scenario):
+
+  | Year | PDS-1 solid biomass [TWh] | Current solid biomass [TWh] |
+  |------|---------------------------|-----------------------------|
+  | 2030 | ~649                      | 1049                        |
+  | 2040 | ~496                      | 1024                        |
+  | 2050 | ~622                      | 1228                        |
+
+  PDS-1 values are reconstructed (ENSPRESO potentials incl. municipal waste, x1.2 in 2050, minus industrial solid biomass demand), since the original files are not available.
+- **WWHRS**: the investment cost is annualised correctly (`cost × annuity × households`), and WWHRS are sized on the thermal hot water demand (incl. heating efficiencies) instead of final energy, which reduces their potential by about 30%. Savings follow the hot water demand profile, which is flat in PyPSA-Eur, so this does not change results.
+
 # Installation and Usage
 
 ## 1. Installation
@@ -36,17 +52,20 @@ Clone the repository including its submodules:
 
     git clone --recurse-submodules https://github.com/open-energy-transition/heat-demand-peaks
 
-Install the necessary dependencies using `conda` or `mamba`:
-
-    mamba env create -f submodules/pypsa-eur/envs/environment.yaml
-
-Activate `pypsa-eur` environment:
-
-    conda activate pypsa-eur
-
-Navigate into the main Snakemake workflow directory of `PyPSA-Eur`:
+Install the dependencies of PyPSA-Eur. The preferred method is [pixi](https://pixi.sh/latest/): activate the environment from the submodule and return to the repository root:
 
     cd submodules/pypsa-eur
+    pixi shell
+    cd ../..
+
+Alternatively, create a `conda` environment from the locked environment file for your platform (e.g. Linux):
+
+    conda create -n pypsa-eur --file submodules/pypsa-eur/envs/default_linux-64.pin.txt
+    conda activate pypsa-eur
+
+See the [PyPSA-Eur installation guide](https://pypsa-eur.readthedocs.io/en/latest/installation.html) for details.
+
+* **Note!** Unless stated otherwise, all commands below are run from the repository root (`heat-demand-peaks`) with the environment activated. In non-interactive jobs (e.g. SLURM), you can use `pixi run --manifest-path submodules/pypsa-eur/pixi.toml python scripts/run.py ...` instead of `pixi shell`.
 
 ## 2. Running scenarios
 
@@ -62,10 +81,11 @@ Before running the scenarios, it is important to know their short working names 
 
 **Note!** Running the scenarios requires a high-performance computing environment, as well as a [Gurobi license](https://www.gurobi.com/downloads/gurobi-software/).
 
-### A. Running scenarios using *automated workflow* (the easy way)
+### 2.1. Running scenarios using *automated workflow* (the easy way)
 
-`scripts/run.py` runs the full pipeline for each scenario/horizon:
+`scripts/run.py` is run from the repository root and runs the full pipeline for each scenario/horizon:
 
+0. Copies the custom busmap (`data/busmaps/`) into the submodule (automatic, no manual step needed)
 1. **Compose** the network (`resources/{run}/networks/composed_{horizon}.nc`)
 2. Optionally transfer capacities / set moderate retrofitting / fix retrofitting for improved COP
 3. **Solve** the network (`results/{run}/networks/solved_{horizon}.nc`)
@@ -88,6 +108,8 @@ To simulate a single horizon for the scenario (e.g. *Limited Retrofitting & Opti
 
 * **Note!** For EEE-study reproduction, pass `--legacy` so `configs/EEE_study/config.legacy_default.yaml` is applied before the scenario config (pinning old pypsa-eur defaults). Omit `--legacy` for future studies that should use current upstream defaults, optionally overridden only by your scenario YAML.
 
+* **Note!** `--legacy` reproduces the PDS-1 (EEE-1) setup as closely as possible, but results are not identical. See [Differences compared to PDS-1](#differences-compared-to-pds-1).
+
 The available flags and their details are presented in table below:
 
 |Flag                  |Default   |Description        |Status    |
@@ -101,6 +123,11 @@ The available flags and their details are presented in table below:
 ### 2.2. Running scenarios *manually* using `snakemake` (the hard way)
 
 #### A. Compose and solve the network
+
+First, copy the custom busmap into the submodule (done automatically by `scripts/run.py`):
+
+    mkdir -p submodules/pypsa-eur/data/busmaps
+    cp data/busmaps/simplified_48_entsoegridkit.csv submodules/pypsa-eur/data/busmaps/
 
 To run a particular configuration (e.g. rigid 2030), navigate to the `pypsa-eur` directory:
 
