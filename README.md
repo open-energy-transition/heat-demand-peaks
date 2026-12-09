@@ -28,6 +28,22 @@ The study is developed as an extension to the PyPSA-Eur model in this repository
 - `plots` contains some scripts to generate a few plots for model evaluation purposes
 - `scripts` contains scripts that modify existing results in order to create new scenarios
 
+# Differences compared to PDS-1
+
+The PyPSA-Eur submodule (branch `heat-demand-peaks`) is based on a recent upstream version instead of the 2024 version used for PDS-1 (EEE-1). `configs/EEE_study/config.legacy_default.yaml` (`--legacy`) restores the old defaults where possible, but some differences remain on purpose:
+
+- **Upstream updates**: current data sources and processing (e.g. Swiss energy balances, CO2 prices), the `tes` option is now `ttes` (pit storage `ptes` disabled), and custom power plants and costs are read from `data/`.
+- **Solid biomass**: PDS-1 subtracted the industrial solid biomass demand from the potentials although industry was modelled, which counted it twice (bug). This is fixed, so more solid biomass is available. PDS-1 had no split into sustainable and unsustainable biomass: the full ENSPRESO potential was available in every year, and `scripts/run.py` increased all biomass potentials by 20% in 2050. `config.legacy_default.yaml` reproduces this with `biomass: share_unsustainable_use_retained: 0` and `share_sustainable_potential_available: 1` (1.2 in 2050) for all years. Without `--legacy`, the upstream defaults apply (unsustainable biomass phased out and sustainable biomass phased in until 2040). Municipal waste was counted as solid biomass in PDS-1; it is now a separate class and disabled (`sector: municipal_solid_waste: false`). Swiss potentials are not scaled. EU totals (rigid scenario):
+
+  | Year | PDS-1 solid biomass [TWh] | Current solid biomass [TWh] |
+  |------|---------------------------|-----------------------------|
+  | 2030 | ~649                      | 1049                        |
+  | 2040 | ~496                      | 1024                        |
+  | 2050 | ~622                      | 1228                        |
+
+  PDS-1 values are reconstructed (ENSPRESO potentials incl. municipal waste, x1.2 in 2050, minus industrial solid biomass demand), since the original files are not available.
+- **WWHRS**: the investment cost is annualised correctly (`cost × annuity × households`), and WWHRS are sized on the thermal hot water demand (incl. heating efficiencies) instead of final energy, which reduces their potential by about 30%. Savings follow the hot water demand profile, which is flat in PyPSA-Eur, so this does not change results.
+
 # Installation and Usage
 
 ## 1. Installation
@@ -36,17 +52,20 @@ Clone the repository including its submodules:
 
     git clone --recurse-submodules https://github.com/open-energy-transition/heat-demand-peaks
 
-Install the necessary dependencies using `conda` or `mamba`:
-
-    mamba env create -f submodules/pypsa-eur/envs/environment.yaml
-
-Activate `pypsa-eur` environment:
-
-    conda activate pypsa-eur
-
-Navigate into the main Snakemake workflow directory of `PyPSA-Eur`:
+Install the dependencies of PyPSA-Eur. The preferred method is [pixi](https://pixi.sh/latest/): activate the environment from the submodule and return to the repository root:
 
     cd submodules/pypsa-eur
+    pixi shell
+    cd ../..
+
+Alternatively, create a `conda` environment from the locked environment file for your platform (e.g. Linux):
+
+    conda create -n pypsa-eur --file submodules/pypsa-eur/envs/default_linux-64.pin.txt
+    conda activate pypsa-eur
+
+See the [PyPSA-Eur installation guide](https://pypsa-eur.readthedocs.io/en/latest/installation.html) for details.
+
+* **Note!** Unless stated otherwise, all commands below are run from the repository root (`heat-demand-peaks`) with the environment activated. In non-interactive jobs (e.g. SLURM), you can use `pixi run --manifest-path submodules/pypsa-eur/pixi.toml python scripts/run.py ...` instead of `pixi shell`.
 
 ## 2. Running scenarios
 
@@ -62,23 +81,34 @@ Before running the scenarios, it is important to know their short working names 
 
 **Note!** Running the scenarios requires a high-performance computing environment, as well as a [Gurobi license](https://www.gurobi.com/downloads/gurobi-software/).
 
-### A. Running scenarios using *automated workflow* (the easy way)
+### 2.1. Running scenarios using *automated workflow* (the easy way)
+
+`scripts/run.py` is run from the repository root and runs the full pipeline for each scenario/horizon:
+
+0. Copies the custom busmap (`data/busmaps/`) into the submodule (automatic, no manual step needed)
+1. **Compose** the network (`resources/{run}/networks/composed_{horizon}.nc`)
+2. Optionally transfer capacities / set moderate retrofitting / fix retrofitting for improved COP
+3. **Solve** the network (`results/{run}/networks/solved_{horizon}.nc`)
 
 To run all scenarios for all horizons, run:
 
-    python scripts/run.py 
+    python scripts/run.py --legacy
 
 To run the simulations for specific scenario for several horizons at once (e.g. *Optimal Renovation & Optimal Heating (OROH)* scenario), run:
 
-    python scripts/run.py -s flexible -c 2040
+    python scripts/run.py -s flexible -c 2040 --legacy
 
 where `-s` is a mandatory flag used for the scenario selection. Use the coding name of corresponding scenario from the table to trigger the execution. `-c` flag (optional) speficies from which planning horizon the simulations should start. So if `-c 2040` is given, then 2040 and 2050 horizons will be simulated consequitively; if not specified, then 2030 is used as a starting year by default. `-c` flag is useful when simulation is interupted and it needs to be re-run from certain horizon. For *BAU* scenario, using only `-s BAU` without horizon definition is sufficient.
 
 To simulate a single horizon for the scenario (e.g. *Limited Retrofitting & Optimal Heating* scenario for 2050), use `-y` flag as follows:
 
-    python scripts/run.py -s flexible-moderate -y 2050
+    python scripts/run.py -s flexible-moderate -y 2050 --legacy
 
 * **Note!** To run *Limited Renovation & Optimal Heating* (`flexible-moderate`) scenario, the simulation results for *Optimal Renovation & Optimal Heating* (`flexible`) scenario must be present.
+
+* **Note!** For EEE-study reproduction, pass `--legacy` so `configs/EEE_study/config.legacy_default.yaml` is applied before the scenario config (pinning old pypsa-eur defaults). Omit `--legacy` for future studies that should use current upstream defaults, optionally overridden only by your scenario YAML.
+
+* **Note!** `--legacy` reproduces the PDS-1 (EEE-1) setup as closely as possible, but results are not identical. See [Differences compared to PDS-1](#differences-compared-to-pds-1).
 
 The available flags and their details are presented in table below:
 
@@ -88,24 +118,30 @@ The available flags and their details are presented in table below:
 |`-c`, `--continue`    |2030      |Selects horizon from which simulation starts (used in simulating multiple horizons). If 2030 is selected, then 2030, 2040, and 2050 is simulated consecutively. If 2040 is selected, then 2040 and 2050 is simulated.|optional  |
 |`-y`, `--year`        |n/a       |Selects a single horizon to be simulated. If both `-c` and `-y` are prodived occasionally, then priority is given to `-y`.|optional  |
 |`-i`, `--improved_cop`|true      |Enables/disables improved COP workflow. By default, improved COP for heat pumps is used.|optional  |
+|`--legacy`            |off       |Includes `configs/EEE_study/config.legacy_default.yaml` before the scenario config (EEE reproduction). Without it, only the scenario config overlays upstream defaults.|optional  |
 
 ### 2.2. Running scenarios *manually* using `snakemake` (the hard way)
 
-#### A. Run the scenario
+#### A. Compose and solve the network
 
-To run the scenario of a particular configuration file (e.g. `configs/EEE_study/config.flexible-industry.yaml`), navigate to `pypsa-eur` directory using:
+First, copy the custom busmap into the submodule (done automatically by `scripts/run.py`):
+
+    mkdir -p submodules/pypsa-eur/data/busmaps
+    cp data/busmaps/simplified_48_entsoegridkit.csv submodules/pypsa-eur/data/busmaps/
+
+To run a particular configuration (e.g. rigid 2030), navigate to the `pypsa-eur` directory:
 
     cd submodules/pypsa-eur
 
-Then, run the following comamnd to prepare the pre-network:
+Compose the sector-coupled network (include the legacy overlay for EEE reproduction):
 
-    snakemake -call prepare_sector_networks --configfile ../../configs/EEE_study/config.flexible-industry_2030.yaml
+    snakemake -call resources/rigid/networks/composed_2030.nc --configfile ../../configs/EEE_study/config.legacy_default.yaml ../../configs/EEE_study/config.rigid-industry_2030.yaml
 
-To solve the network, run:
+Solve the composed network:
 
-    snakemake -call solve_sector_networks --configfile ../../configs/EEE_study/config.flexible-industry_2030.yaml 
+    snakemake -call results/rigid/networks/solved_2030.nc --configfile ../../configs/EEE_study/config.legacy_default.yaml ../../configs/EEE_study/config.rigid-industry_2030.yaml
 
-Please follow the documentation of PyPSA-Eur for more details.
+Omit `config.legacy_default.yaml` for future studies that should follow current upstream defaults. Please follow the documentation of PyPSA-Eur for more details.
 
 #### B. Setting nominal capacities of retrofitting for *Limited Renovation & Optimal Heating (LROH)* scenario
 
@@ -113,7 +149,7 @@ The nominal capacities of retrofitting for *Limited Renovation & Optimal Heating
 
     snakemake -call set_moderate_retrofitting
 
-* **Note!** This and the following `snakemake` commands must be run in `heat-demands-peak` base directory (not `pypsa-eur` submodule). The command needs to be run after preparation of pre-network.
+* **Note!** This and the following `snakemake` commands must be run in `heat-demand-peaks` base directory (not `pypsa-eur` submodule). The command needs to be run after composing the network, before solving it.
 
 This command will set `p_nom` for moderate retrofitting network as a half of `p_nom_opt` of solved *Optimal Renovation and Heating* (flexible) scenario. The network parameters, such as `clusters` and `planning_horizon`, are defined in `moderate_retrofitting` section of `configs/config.plot.yaml`. 
 
@@ -125,11 +161,11 @@ The resultant file in `scripts/logs/set_moderate_retrofitting_48_2030.txt` conta
 
 #### C. Transfering optimal capacities to future horizons
 
-After optimizing scenarios for one horizon, it is important to transfer optimal generation and store capacities into future horizons. To do so, configure `planning_horizon` in `set_capacities` section of `configs/config.plot.yaml` to horizon of interest. By default, `2040` is set as `planning_horizon` in `set_capacities`, which helps to transfer `p_nom_opt` values from solved networks of 2030 into `p_nom_min` of corresponding generators and stores of unsolved network of 2040. The optimal capacities are transfered to corresponding scenarios. To set `p_nom_min` for all scenarios of 2040, run:
+After optimizing scenarios for one horizon, it is important to transfer optimal generation and store capacities into future horizons. To do so, configure `planning_horizon` in `set_capacities` section of `configs/config.plot.yaml` to horizon of interest. By default, `2040` is set as `planning_horizon` in `set_capacities`, which helps to transfer `p_nom_opt` values from solved networks of 2030 into `p_nom_min` of corresponding generators and stores of the composed (unsolved) network of 2040. The optimal capacities are transfered to corresponding scenarios. To set `p_nom_min` for all scenarios of 2040, run:
 
     snakemake -call set_capacities
 
-* **Note!** The command needs to be run after preparation of pre-network, but before solving it.
+* **Note!** The command needs to be run after composing the network, but before solving it.
 
 To set minimum capacities for specific scenario (e.g. flexible scenario of 2050 with 48 clusters), you can run run:
 
@@ -141,13 +177,13 @@ The resultant file in `scripts/logs/set_capacities_48_2050_flexible.txt` contain
 
 To use the workflow of improved COP, solve the network regularly and determine the heat saved ratio by building retrofitting from the solved network. Use the ratio to compute sink temperature:
 
-    heat_pump_sink_T = (55 - 21) * (1 - heat_saved_ratio) + 21
+    heat_pump_sink_T_individual_heating = (55 - 21) * (1 - heat_saved_ratio) + 21
 
-Update the `heat_pump_sink_T` parameter in corresponding configuration file. Then, prepare the pre-network and set capacities from previous horizon. To set retrofitting capacities from the first run to current run, execute:
+Update the `heat_pump_sink_T_individual_heating` parameter in the corresponding configuration file. Then compose the network again and set capacities from the previous horizon. To set retrofitting capacities from the first run to the current run, execute:
 
     snakemake -call improve_cops_after_renovation
 
-Finally, the updated pre-network can be solved.
+Finally, solve the updated composed network.
 
 ### 3. Plotting
 
