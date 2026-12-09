@@ -24,6 +24,8 @@ co2_budget:
 
 electricity:
   base_network: entsoegridkit
+  renewable_carriers: [solar, onwind, offwind-ac, offwind-dc, hydro]
+  conventional_carriers: [nuclear, oil, OCGT, CCGT, coal, lignite]
   extendable_carriers:
     Generator: [CCGT]
   powerplants_filter: DateOut >= 2024 and not Fueltype.isin(['Nuclear', 'Hard Coal', 'Lignite'])
@@ -32,14 +34,6 @@ electricity:
 
 energy:
   energy_totals_year: 2013
-
-pypsa_eur:
-  Generator:
-  - onwind
-  - offwind-ac
-  - offwind-dc
-  - solar
-  - ror
 
 sector:
   agriculture: false
