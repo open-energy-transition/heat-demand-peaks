@@ -142,6 +142,7 @@ biomass:
 
 electricity:
   custom_powerplants_fn: ../../data/custom_powerplants.csv # read from the parent repo, paths are relative to submodules/pypsa-eur
+  fill_missing_decommissioning_years: true
 
 costs:
   custom_cost_fn:
